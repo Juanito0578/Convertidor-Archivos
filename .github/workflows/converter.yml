@@ -1,0 +1,93 @@
+name: Compilar Forja
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: ${{ matrix.nombre }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - nombre: Windows
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            ext: .exe
+          - nombre: Linux
+            os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            ext: ""
+          - nombre: macOS (Apple Silicon)
+            os: macos-latest
+            target: aarch64-apple-darwin
+            ext: ""
+          - nombre: macOS (Intel)
+            os: macos-latest
+            target: x86_64-apple-darwin
+            ext: ""
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Dependencias de Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev libgl1-mesa-dev libegl1-mesa-dev
+
+      - uses: Swatinem/rust-cache@v2
+
+      # Las pruebas se ejecutan en la arquitectura del propio runner.
+      - name: Pruebas
+        run: cargo test --workspace
+
+      - name: Compilar (release)
+        run: cargo build --release --workspace --target ${{ matrix.target }}
+
+      - name: Preparar archivos
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp "target/${{ matrix.target }}/release/forja${{ matrix.ext }}" "dist/forja-${{ matrix.target }}${{ matrix.ext }}"
+          cp "target/${{ matrix.target }}/release/forja-cli${{ matrix.ext }}" "dist/forja-cli-${{ matrix.target }}${{ matrix.ext }}"
+
+      - name: Subir artefactos
+        uses: actions/upload-artifact@v4
+        with:
+          name: forja-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    name: Publicar release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Crear release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
