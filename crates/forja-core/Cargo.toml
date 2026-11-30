@@ -1,0 +1,18 @@
+[package]
+name = "forja-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Motor de conversión de Forja en Rust puro (imagen, audio, documentos y datos)"
+
+[dependencies]
+thiserror = "2"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "tiff", "ico", "qoi", "tga", "pnm"] }
+symphonia = { version = "0.5", features = ["all"] }
+hound = "3.5"
+flacenc = "0.4"
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+csv = "1.3"
+serde_json = { version = "1", features = ["preserve_order"] }
+serde_yaml = "0.9"
+toml = "0.8"

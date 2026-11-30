@@ -1,0 +1,125 @@
+use crate::{Error, Format, Result};
+use serde_json::{Map, Value};
+
+pub(crate) fn convert(input: &[u8], from: Format, to: Format) -> Result<Vec<u8>> {
+    let value = parse(input, from)?;
+    emit(&value, to).map(String::into_bytes)
+}
+
+fn parse(input: &[u8], from: Format) -> Result<Value> {
+    let err = |m: String| Error::decode(from, m);
+    match from {
+        Format::Json => serde_json::from_slice(input).map_err(|e| err(e.to_string())),
+        Format::Yaml => serde_yaml::from_slice(input).map_err(|e| err(e.to_string())),
+        Format::Toml => {
+            let s = std::str::from_utf8(input).map_err(|e| err(e.to_string()))?;
+            toml::from_str::<Value>(s).map_err(|e| err(e.to_string()))
+        }
+        Format::Csv => parse_csv(input).map_err(|e| err(e.to_string())),
+        _ => unreachable!(),
+    }
+}
+
+fn emit(value: &Value, to: Format) -> Result<String> {
+    let err = |m: String| Error::encode(to, m);
+    match to {
+        Format::Json => serde_json::to_string_pretty(value)
+            .map(|s| s + "\n")
+            .map_err(|e| err(e.to_string())),
+        Format::Yaml => serde_yaml::to_string(value).map_err(|e| err(e.to_string())),
+        Format::Toml => toml::to_string_pretty(value).map_err(|e| {
+            err(format!(
+                "{e} (TOML necesita un objeto en la raíz y no admite null)"
+            ))
+        }),
+        Format::Csv => emit_csv(value).map_err(err),
+        _ => unreachable!(),
+    }
+}
+
+fn parse_csv(input: &[u8]) -> std::result::Result<Value, csv::Error> {
+    let mut rdr = csv::ReaderBuilder::new().flexible(true).from_reader(input);
+    let headers = rdr.headers()?.clone();
+    let mut rows = Vec::new();
+    for rec in rdr.records() {
+        let rec = rec?;
+        let mut obj = Map::new();
+        for (h, field) in headers.iter().zip(rec.iter()) {
+            obj.insert(h.to_string(), infer(field));
+        }
+        rows.push(Value::Object(obj));
+    }
+    Ok(Value::Array(rows))
+}
+
+/// Convierte el texto de una celda en número o booleano cuando es inequívoco.
+fn infer(s: &str) -> Value {
+    if let Ok(i) = s.parse::<i64>() {
+        // "007" o "+1" se conservan como texto para no perder información.
+        if i.to_string() == s {
+            return Value::from(i);
+        }
+    } else if let Ok(f) = s.parse::<f64>() {
+        if f.is_finite() && s.contains('.') && !s.ends_with('.') && !s.starts_with('.') {
+            return Value::from(f);
+        }
+    }
+    match s {
+        "true" => Value::Bool(true),
+        "false" => Value::Bool(false),
+        _ => Value::String(s.to_string()),
+    }
+}
+
+fn cell(v: &Value) -> String {
+    match v {
+        Value::Null => String::new(),
+        Value::String(s) => s.clone(),
+        Value::Bool(b) => b.to_string(),
+        Value::Number(n) => n.to_string(),
+        other => other.to_string(),
+    }
+}
+
+fn emit_csv(value: &Value) -> std::result::Result<String, String> {
+    let rows = match value {
+        Value::Array(rows) => rows.as_slice(),
+        Value::Object(_) => std::slice::from_ref(value),
+        _ => return Err("CSV necesita una lista de objetos o de listas".into()),
+    };
+
+    let mut wtr = csv::Writer::from_writer(Vec::new());
+    let e = |e: csv::Error| e.to_string();
+
+    if rows.iter().all(Value::is_object) {
+        // Columnas en orden de primera aparición.
+        let mut headers: Vec<&str> = Vec::new();
+        for r in rows {
+            for k in r.as_object().unwrap().keys() {
+                if !headers.contains(&k.as_str()) {
+                    headers.push(k);
+                }
+            }
+        }
+        wtr.write_record(&headers).map_err(e)?;
+        for r in rows {
+            let obj = r.as_object().unwrap();
+            wtr.write_record(
+                headers
+                    .iter()
+                    .map(|h| obj.get(*h).map(cell).unwrap_or_default()),
+            )
+            .map_err(e)?;
+        }
+    } else if rows.iter().all(Value::is_array) {
+        for r in rows {
+            wtr.write_record(r.as_array().unwrap().iter().map(cell))
+                .map_err(e)?;
+        }
+    } else {
+        return Err("las filas deben ser todas objetos o todas listas".into());
+    }
+
+    let bytes = wtr.into_inner().map_err(|e| e.to_string())?;
+    String::from_utf8(bytes).map_err(|e| e.to_string())
+}
