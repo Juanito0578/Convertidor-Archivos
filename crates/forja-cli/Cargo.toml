@@ -3,7 +3,7 @@ name = "forja-cli"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "CLI de Forja: convierte archivos desde la terminal"
+description = "Forja en la terminal: convierte archivos"
 
 [[bin]]
 name = "forja-cli"

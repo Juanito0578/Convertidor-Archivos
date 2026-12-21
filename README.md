@@ -1,52 +1,116 @@
 # Forja
 
-Conversor de archivos de escritorio, portable y 100 % local, escrito en Rust.
-Un único ejecutable, sin instalador, sin internet y sin programas externos
-(ni ffmpeg, ni ImageMagick, ni pandoc). Tema negro y naranja.
+Conversor de archivos **de escritorio**, portable y 100 % local, escrito en Rust. No es una web:
+es un programa con ventana propia (`forja.exe`) que convierte imágenes, audio, vídeo, documentos y
+datos sin subir nada a ningún sitio.
 
-## Formatos
+- **Fácil**: arrastra archivos o carpetas, pulsa «Elegir formato», pulsa «Convertir».
+- **Visual**: miniaturas de imágenes y vídeos, cada tipo con su color, y un selector de formatos
+  con buscador. La pestaña *Formatos* muestra qué se puede leer y escribir y con qué motor.
+- **Personalizable**: tema (Negro, Grafito, Claro), color de acento libre, tamaño de la interfaz,
+  perfiles de calidad, carpeta de salida, plantilla del nombre y conversiones simultáneas.
+- **Ajustes de conversión** por tipo, para todos los archivos o solo para uno: calidad, tamaño y
+  modo de redimensionado, profundidad y espacio de color, transparencia, tamaño de icono, nivel de
+  vectorizado a SVG; bitrate, frecuencia y canales de audio; velocidad, códec, fps, resolución y
+  bitrate de vídeo; quitar metadatos.
+- **Portable**: una sola carpeta, sin instalador. Los ajustes se guardan dentro de ella.
+- **Seguro con tus archivos**: nunca sobrescribe nada (`foto.png`, `foto (1).png`…) y un fallo no
+  deja archivos a medias.
 
-| Tipo | Entrada | Salida |
-|---|---|---|
-| Imagen | PNG, JPG, WebP, GIF, BMP, TIFF, ICO, QOI, TGA, PNM | los mismos |
-| Audio | WAV, FLAC, MP3, OGG (Vorbis), M4A/AAC | WAV, FLAC |
-| Documento | Markdown, HTML, TXT | Markdown→HTML/TXT, HTML→TXT, TXT→HTML/MD |
-| Datos | JSON, CSV, YAML, TOML | cualquiera entre ellos |
+## Qué convierte
 
-Notas: GIF y TIFF usan un solo fotograma; ICO se reduce a 256×256 como máximo; JPEG no admite
-transparencia; CSV→JSON infiere números y booleanos; TOML exige un objeto en la raíz y no admite `null`.
+Forja reparte cada conversión entre motores reales, igual que hace VERT:
 
-No incluye todavía: vídeo, codificación a MP3/OGG/AAC, DOCX/PDF/EPUB ni imágenes HEIC/AVIF/SVG.
+| Motor | Se encarga de |
+|---|---|
+| **ffmpeg** | audio y vídeo, y GIF/WebP/APNG animados |
+| **ImageMagick** | imágenes (más de 100 formatos), incluido PDF como destino |
+| **pandoc** | documentos (DOCX, ODT, EPUB, HTML, Markdown, RTF, LaTeX, Typst…) |
+| **Forja (Rust)** | datos (JSON, CSV, YAML, TOML) y respaldo si falta alguno de los otros |
+
+Entre categorías también convierte lo que tiene sentido: sacar el audio de un vídeo, convertir un
+vídeo en GIF/WebP animado o en una imagen, un GIF/WebP animado en vídeo, una imagen en PDF o un CSV
+en una tabla de documento.
+
+Medido con los tres motores instalados: **4 743 conversiones posibles, 99,8 % correctas** en un
+barrido automático (`cargo run --release -p forja-core --example sweep`). Lo que se ofrece depende
+de los motores presentes y de lo que cada versión de ellos sabe hacer (por ejemplo, AVIF solo si tu
+ImageMagick lo incluye); la pestaña *Ajustes → Motores* muestra qué hay.
+
+Las imágenes de mapa de bits también se **vectorizan a SVG** (con `vtracer`, en tres niveles de
+detalle).
+
+### Lo que no hace
+
+- **Documento → PDF**: pandoc necesita LaTeX o Typst para generar PDF y Forja no los incluye.
+- **PDF → imagen**: ImageMagick necesita Ghostscript, que no se incluye.
+- MIDI → audio (necesita un banco de sonidos), formatos muy específicos como ANI o DICOM, y
+  cambio de idioma de la interfaz (solo está en español).
+- Formatos DRM o propietarios cerrados, y conversiones que no tienen sentido (imagen → audio).
 
 ## Usar la app
 
-Abre `forja` (o `forja.exe`), arrastra archivos a la ventana o pulsa **Elegir archivos…**,
-elige el formato de salida y pulsa **Convertir**. Por defecto el resultado se guarda junto al
-original sin pisar nada (`foto.png`, `foto (1).png`…); puedes elegir otra carpeta abajo.
-También acepta archivos como argumentos: `forja foto.jpg musica.mp3`.
+La ventana tiene cuatro pestañas: **Convertir**, **Formatos**, **Ajustes** y **Acerca de**.
 
-Además hay una versión de terminal, `forja-cli`:
+1. Abre `forja.exe`.
+2. Suelta archivos, carpetas o ZIP en la ventana (o «Elegir archivos…»). Un ZIP se abre y se
+   añaden sus archivos (se ignoran los ocultos y `__MACOSX`). También funciona «Abrir con…» y
+   `forja.exe archivo1 archivo2`.
+3. En cada archivo, pulsa **Elegir formato**. Con la casilla «Aplicar también a los demás del
+   mismo tipo» marcada, vale para todos los de esa categoría. **Poner todos en…** elige el mismo
+   formato para toda la lista.
+4. Si quieres, pulsa **Ajustes** en un archivo para cambiar calidad, tamaño, códecs…, solo para él
+   o para todos.
+5. Pulsa **Convertir** (uno) o **Convertir todo**. **Detener todo** cancela lo que está en marcha.
+6. **Descargar todo (.zip)** reúne los convertidos en un solo ZIP; **Limpiar** quita de la lista
+   los terminados, los fallidos o todos.
+
+Cada tarjeta terminada muestra el tiempo y el motor usado. Si un motor falla, Forja prueba el
+siguiente compatible. En *Ajustes → Conversión* puedes elegir un formato de destino por defecto
+para cada tipo y activar o no la detección del tipo por contenido; en *Ajustes → Salida*, la
+plantilla del nombre con `%name%`, `%extension%`, `%date%`, `%time%`, `%datetime%` y `%unix%`.
+
+Forja recuerda el último formato elegido para cada tipo de origen.
+
+También hay una versión de terminal:
 
 ```bash
-forja-cli formats
-forja-cli convert foto.png --to jpg --quality 80
-forja-cli convert *.mp3 --to flac --out-dir salida/
+forja-cli tools                              # qué motores se han encontrado
+forja-cli formats --from mp4                 # a qué se puede convertir un MP4
+forja-cli convert clip.mp4 --to mp3
+forja-cli convert *.png --to webp --quality 80 --out-dir salida/
 ```
 
-## Compilar con GitHub (sin instalar nada)
+## Conseguir el .exe de Windows (con GitHub, sin instalar nada)
 
-1. Crea un repositorio en GitHub y sube este proyecto (la carpeta `.github` debe ir incluida).
-2. Abre la pestaña **Actions**. El workflow **Compilar Forja** se lanza solo con cada `push`
-   (o a mano con *Run workflow*) y compila para Windows, Linux y macOS (Apple Silicon e Intel).
-3. Cuando termine, entra en la ejecución y descarga los ejecutables desde **Artifacts**.
-4. Para publicar una versión descargable, crea una etiqueta y súbela:
+1. Crea un repositorio en GitHub y sube todo el contenido de esta carpeta, **incluida `.github`**.
+2. Abre la pestaña **Actions**. El workflow *Compilar Forja (Windows portable)* arranca solo con
+   cada `push` a `main` (o a mano con *Run workflow*).
+3. Cuando termine (unos 10–20 minutos la primera vez), entra en la ejecución y descarga
+   **Forja-Windows-portable** desde *Artifacts*.
+4. Descomprime el zip donde quieras y abre `forja.exe`.
 
-   ```bash
-   git tag v0.1.0
-   git push origin v0.1.0
-   ```
+Para un enlace de descarga fijo, sube una etiqueta y el zip aparecerá en *Releases*:
 
-   Los ejecutables aparecerán en **Releases**.
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+El workflow compila Forja, descarga ffmpeg, pandoc e ImageMagick, los coloca en `tools/` y,
+**antes de crear el zip, convierte archivos reales con esos motores**. Si alguna conversión de la
+prueba falla, el flujo se detiene y no se publica nada roto.
+
+Contenido del zip:
+
+```
+Forja/
+  forja.exe          la app
+  forja-cli.exe      la versión de terminal
+  portable.txt       mientras exista, los ajustes se guardan en esta carpeta
+  tools/             ffmpeg.exe, pandoc.exe y imagemagick/ (no hace falta instalar nada)
+  licencias/         licencias de los programas incluidos
+```
 
 ## Compilar en tu equipo
 
@@ -59,25 +123,31 @@ cargo build --release
 # target/release/forja-cli   (terminal)
 ```
 
-Notas de portabilidad: en Windows el `.exe` lleva el runtime de C incluido; en macOS puede que
-tengas que permitir la app la primera vez (Ajustes → Privacidad y seguridad); en Linux hace falta
-un entorno gráfico con OpenGL y las librerías habituales de X11 o Wayland.
+Sin la carpeta `tools/`, Forja usa los programas que encuentre en el `PATH` y, si no hay ninguno,
+su motor nativo (imágenes habituales, WAV/FLAC, Markdown/HTML/TXT y datos). Puedes indicar otra
+carpeta en *Ajustes → Motores*.
+
+En Windows el `.exe` lleva el runtime de C incluido. En macOS puede que debas permitir la app la
+primera vez (Ajustes del Sistema → Privacidad y seguridad).
 
 ## Estructura
 
 | Crate | Qué hace |
 |---|---|
-| `forja-core` | Motor de conversión (librería, sin E/S de red) |
+| `forja-core` | Catálogo de formatos, reparto entre motores (con cancelación y respaldo) y motor nativo |
 | `forja-app` | App de escritorio (`egui`), binario `forja` |
 | `forja-cli` | Versión de terminal, binario `forja-cli` |
+
+`tools/gen_catalog.py` regenera `catalog.rs` (qué motor lee y escribe cada formato).
 
 ## Desarrollo
 
 ```bash
 cargo test --workspace
 cargo clippy --workspace --all-targets
+cargo run --release -p forja-core --example sweep   # barrido de todas las conversiones
 ```
 
 ## Licencia
 
-AGPL-3.0-or-later.
+AGPL-3.0-or-later. Los programas de `tools/` mantienen sus propias licencias (ver `licencias/`).
