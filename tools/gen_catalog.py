@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Genera crates/forja-core/src/catalog.rs a partir de las listas de formatos del zip adjunto."""
+"""Genera crates/flux-core/src/catalog.rs a partir de las listas de formatos del zip adjunto."""
 import re, sys
 
 SRC = sys.argv[1]  # .../VERT-main/src/lib/converters

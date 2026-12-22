@@ -1,12 +1,12 @@
 [workspace]
 resolver = "2"
-members = ["crates/forja-core", "crates/forja-cli", "crates/forja-app"]
+members = ["crates/flux-core", "crates/flux-cli", "crates/flux-app"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
 license = "AGPL-3.0-or-later"
-description = "Forja: conversor de archivos local y portable"
+description = "Flux: conversor de archivos local y portable"
 
 [profile.release]
 lto = true
