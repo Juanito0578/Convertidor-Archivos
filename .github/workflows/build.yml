@@ -1,4 +1,4 @@
-name: Compilar Forja (Windows)
+name: Compilar Flux (Windows portable)
 
 on:
   push:
@@ -15,6 +15,9 @@ env:
 jobs:
   windows:
     runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
 
@@ -23,22 +26,141 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
+      # Las pruebas que necesitan ffmpeg/ImageMagick/pandoc se omiten solas si no están.
       - name: Pruebas
         run: cargo test --workspace
 
       - name: Compilar (release)
-        run: cargo build --release -p forja-app
+        run: cargo build --release --workspace
 
-      - name: Subir forja.exe
+      - name: Preparar carpeta portable
+        shell: pwsh
+        run: |
+          $root = "dist/Flux"
+          New-Item -ItemType Directory -Force "$root/tools", "$root/licencias" | Out-Null
+          Copy-Item target/release/flux.exe, target/release/flux-cli.exe $root
+          # Con este archivo, Flux guarda sus ajustes en su propia carpeta (nada en el equipo).
+          Set-Content "$root/portable.txt" "Mientras exista este archivo, Flux guarda los ajustes junto al programa."
+          Copy-Item README.md "$root/LEEME.md"
+
+      - name: Descargar ffmpeg
+        shell: pwsh
+        run: |
+          $url = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip"
+          Invoke-WebRequest $url -OutFile ffmpeg.zip
+          Expand-Archive ffmpeg.zip -DestinationPath ffmpeg-tmp
+          $exe = Get-ChildItem ffmpeg-tmp -Recurse -Filter ffmpeg.exe | Select-Object -First 1
+          if (-not $exe) { throw "ffmpeg.exe no estaba en el zip descargado" }
+          Copy-Item $exe.FullName dist/Flux/tools/ffmpeg.exe
+          Get-ChildItem ffmpeg-tmp -Recurse -Filter LICENSE.txt | Select-Object -First 1 |
+            ForEach-Object { Copy-Item $_.FullName dist/Flux/licencias/ffmpeg-LICENSE.txt }
+
+      - name: Descargar pandoc
+        shell: pwsh
+        run: |
+          gh release download --repo jgm/pandoc --pattern "pandoc-*-windows-x86_64.zip" --dir pandoc-dl
+          Expand-Archive (Get-ChildItem pandoc-dl -Filter *.zip | Select-Object -First 1).FullName -DestinationPath pandoc-tmp
+          $exe = Get-ChildItem pandoc-tmp -Recurse -Filter pandoc.exe | Select-Object -First 1
+          if (-not $exe) { throw "pandoc.exe no estaba en el zip descargado" }
+          Copy-Item $exe.FullName dist/Flux/tools/pandoc.exe
+          Get-ChildItem pandoc-tmp -Recurse -Filter COPYING* | Select-Object -First 1 |
+            ForEach-Object { Copy-Item $_.FullName dist/Flux/licencias/pandoc-COPYING.txt }
+
+      - name: Descargar ImageMagick
+        shell: pwsh
+        run: |
+          $dest = "dist/Flux/tools/imagemagick"
+          $found = $null
+          # 1) Chocolatey (viene instalado en el runner).
+          try {
+            choco install imagemagick.app -y --no-progress
+            $found = Get-ChildItem "C:\Program Files" -Directory -Filter "ImageMagick-*" -ErrorAction SilentlyContinue |
+              Where-Object { Test-Path "$($_.FullName)\magick.exe" } | Select-Object -First 1
+          } catch { Write-Warning "choco falló: $_" }
+          if ($found) {
+            Copy-Item $found.FullName $dest -Recurse
+          } else {
+            # 2) Versión portable oficial (se busca la última en el listado de binarios).
+            $page = Invoke-WebRequest "https://imagemagick.org/archive/binaries/" -UseBasicParsing
+            $name = ($page.Content | Select-String -Pattern 'ImageMagick-[\d\.\-]+-portable-Q16-HDRI-x64\.7z' -AllMatches).Matches.Value |
+              Sort-Object -Unique | Select-Object -Last 1
+            if (-not $name) { throw "No se encontró ImageMagick portable" }
+            Invoke-WebRequest "https://imagemagick.org/archive/binaries/$name" -OutFile im.7z
+            7z x im.7z "-o$dest" -y | Out-Null
+          }
+          if (-not (Test-Path "$dest/magick.exe")) {
+            $inner = Get-ChildItem $dest -Recurse -Filter magick.exe | Select-Object -First 1
+            if (-not $inner) { throw "magick.exe no está en $dest" }
+            Move-Item "$($inner.Directory.FullName)/*" $dest -Force
+          }
+          Get-ChildItem $dest -Filter LICENSE* | Select-Object -First 1 |
+            ForEach-Object { Copy-Item $_.FullName dist/Flux/licencias/ImageMagick-LICENSE.txt }
+
+      # Convierte archivos de verdad con los motores empaquetados. Si algo no funciona, el flujo falla
+      # y no se publica un zip roto.
+      - name: Prueba de humo con los motores incluidos
+        shell: pwsh
+        run: |
+          $root = (Resolve-Path dist/Flux).Path
+          $ff = "$root/tools/ffmpeg.exe"
+          & $ff -version | Select-Object -First 1
+          & "$root/tools/imagemagick/magick.exe" -version | Select-Object -First 1
+          & "$root/tools/pandoc.exe" --version | Select-Object -First 1
+
+          New-Item -ItemType Directory smoke | Out-Null
+          & $ff -hide_banner -loglevel error -f lavfi -i "sine=frequency=440:duration=2" smoke/tono.wav
+          & $ff -hide_banner -loglevel error -f lavfi -i "testsrc=size=320x200:rate=1" -frames:v 1 smoke/foto.png
+          & $ff -hide_banner -loglevel error -f lavfi -i "testsrc=size=320x200:rate=10:duration=2" -f lavfi -i "sine=duration=2" -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest smoke/clip.mp4
+          Set-Content smoke/nota.md "# Hola`n`nTexto con **negrita**."
+          Set-Content smoke/datos.json '[{"a":1,"b":"x"}]'
+
+          $cli = "$root/flux-cli.exe"
+          & $cli tools
+          if ($LASTEXITCODE -ne 0) { throw "flux-cli tools falló" }
+
+          $casos = @(
+            @("tono.wav","mp3"), @("tono.wav","flac"), @("tono.wav","opus"),
+            @("clip.mp4","mp3"), @("clip.mp4","webm"), @("clip.mp4","mkv"), @("clip.mp4","gif"), @("clip.mp4","avi"),
+            @("foto.png","jpg"), @("foto.png","webp"), @("foto.png","ico"), @("foto.png","bmp"), @("foto.png","pdf"),
+            @("nota.md","docx"), @("nota.md","epub"), @("nota.md","html"), @("nota.md","odt"),
+            @("datos.json","csv"), @("datos.json","yaml")
+          )
+          $fallos = @()
+          foreach ($c in $casos) {
+            $entrada = "smoke/$($c[0])"; $salida = "smoke/out"
+            & $cli convert $entrada --to $c[1] --out-dir $salida
+            $base = [IO.Path]::GetFileNameWithoutExtension($c[0])
+            $archivo = Get-ChildItem $salida -Filter "$base.$($c[1])" -ErrorAction SilentlyContinue
+            if ($LASTEXITCODE -ne 0 -or -not $archivo -or $archivo.Length -eq 0) { $fallos += "$($c[0]) -> $($c[1])" }
+          }
+          if ($fallos.Count -gt 0) { throw "Conversiones que fallaron con los motores incluidos: $($fallos -join ', ')" }
+          Write-Host "Todas las conversiones de la prueba de humo funcionaron ($($casos.Count))."
+
+      - name: Notas de terceros
+        shell: pwsh
+        run: |
+          @"
+          Flux incluye, sin modificar, estos programas en la carpeta tools:
+            - FFmpeg (build GPL de BtbN)   https://github.com/BtbN/FFmpeg-Builds   licencia GPL
+            - ImageMagick                  https://imagemagick.org                 licencia ImageMagick
+            - pandoc                       https://pandoc.org                      licencia GPL
+          Sus licencias están en la carpeta licencias. Flux en sí es AGPL-3.0-or-later.
+          "@ | Set-Content dist/Flux/licencias/TERCEROS.txt
+
+      - name: Crear zip
+        shell: pwsh
+        run: Compress-Archive -Path dist/Flux -DestinationPath Flux-Windows-portable.zip
+
+      - name: Subir zip
         uses: actions/upload-artifact@v4
         with:
-          name: forja-windows
-          path: target/release/forja.exe
+          name: Flux-Windows-portable
+          path: Flux-Windows-portable.zip
           if-no-files-found: error
 
       - name: Publicar release (solo con etiqueta v*)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: target/release/forja.exe
+          files: Flux-Windows-portable.zip
           generate_release_notes: true
