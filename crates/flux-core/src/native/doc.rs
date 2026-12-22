@@ -1,7 +1,45 @@
 use crate::{Error, Format, Result};
 use pulldown_cmark::{Event, Parser, Tag, TagEnd};
 
+/// Texto de un PDF. No hace OCR: un PDF que es solo una imagen escaneada da error.
+pub(crate) fn pdf_text(input: &[u8], from: Format) -> Result<String> {
+    let text = std::panic::catch_unwind(|| pdf_extract::extract_text_from_mem(input))
+        .map_err(|_| Error::decode(from, "no se pudo interpretar el PDF"))?
+        .map_err(|e| Error::decode(from, e))?;
+    let text = text.replace("\r\n", "\n");
+    // Líneas sin espacios de sobra al final y como mucho una línea en blanco seguida.
+    let mut out = String::new();
+    let mut blank = 0;
+    for line in text.lines().map(str::trim_end) {
+        if line.trim().is_empty() {
+            blank += 1;
+            if blank == 1 && !out.is_empty() {
+                out.push('\n');
+            }
+        } else {
+            blank = 0;
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    if out.trim().is_empty() {
+        return Err(Error::decode(
+            from,
+            "el PDF no tiene texto (puede ser un escaneo; Flux no hace OCR)",
+        ));
+    }
+    Ok(out)
+}
+
 pub(crate) fn convert(input: &[u8], from: Format, to: Format) -> Result<Vec<u8>> {
+    if from.ext() == "pdf" {
+        let text = pdf_text(input, from)?;
+        return match to.ext() {
+            "txt" | "md" => Ok(text.into_bytes()),
+            "html" => Ok(text_to_html(&text).into_bytes()),
+            _ => Err(Error::Unsupported { from, to }),
+        };
+    }
     let text = std::str::from_utf8(input).map_err(|e| Error::decode(from, e))?;
     let out = match (from.ext(), to.ext()) {
         ("md", "html") => markdown_to_html(text),

@@ -144,6 +144,40 @@ fn run_engine(
     }
 
     let tmp = temp_sibling(dst, to.out_ext());
+    // pandoc no lee PDF: se extrae el texto primero y pandoc parte de ese texto.
+    let mut pdf_text_file: Option<PathBuf> = None;
+    let (src, from) = if engine == Engine::Pandoc && from.ext() == "pdf" {
+        let data = fs::read(src).map_err(Error::io)?;
+        let text = native::pdf_text(&data, from)?;
+        let txt = Format::from_extension("txt").expect("txt está en el catálogo");
+        let file = temp_sibling(dst, "txt");
+        fs::write(&file, text).map_err(Error::io)?;
+        pdf_text_file = Some(file.clone());
+        (file, txt)
+    } else {
+        (src.to_path_buf(), from)
+    };
+    let src = src.as_path();
+    let result = run_tool(tools, engine, src, from, to, opts, &tmp, dst, cancel);
+    if let Some(f) = pdf_text_file {
+        let _ = fs::remove_file(f);
+    }
+    result
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_tool(
+    tools: &Tools,
+    engine: Engine,
+    src: &Path,
+    from: Format,
+    to: Format,
+    opts: &Options,
+    tmp: &Path,
+    dst: &Path,
+    cancel: &CancelToken,
+) -> Result<()> {
+    let tmp = tmp.to_path_buf();
     let (program, args) = match engine {
         Engine::Ffmpeg => (tools.ffmpeg.clone(), ffmpeg_args(from, to, src, &tmp, opts)),
         Engine::Magick => (tools.magick.clone(), magick_args(from, to, src, &tmp, opts)),
@@ -638,7 +672,8 @@ fn magick_resize(a: &mut Vec<OsString>, o: &Options) {
 
 fn pandoc_reader(ext: &str) -> &'static str {
     match ext {
-        "md" | "txt" => "markdown",
+        // Un PDF llega a pandoc ya convertido a texto (ver `run_engine`).
+        "md" | "txt" | "pdf" => "markdown",
         "tex" => "latex",
         "typ" => "typst",
         "docx" => "docx",

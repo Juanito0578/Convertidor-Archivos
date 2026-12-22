@@ -1100,7 +1100,7 @@ pub(crate) static CATALOG: &[Def] = &[
         ext: "pdf",
         cat: Document,
         common: true,
-        read: 0,
+        read: N | P,
         write: M,
     },
     Def {
@@ -1223,10 +1223,38 @@ pub(crate) static CATALOG: &[Def] = &[
         write: N,
     },
     Def {
+        ext: "xls",
+        cat: Data,
+        common: true,
+        read: N,
+        write: 0,
+    },
+    Def {
+        ext: "xlsx",
+        cat: Data,
+        common: true,
+        read: N,
+        write: 0,
+    },
+    Def {
         ext: "yaml",
         cat: Data,
         common: true,
         read: N,
         write: N,
+    },
+    Def {
+        ext: "ods",
+        cat: Data,
+        common: false,
+        read: N,
+        write: 0,
+    },
+    Def {
+        ext: "xlsm",
+        cat: Data,
+        common: false,
+        read: N,
+        write: 0,
     },
 ];

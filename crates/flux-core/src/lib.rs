@@ -618,4 +618,73 @@ mod tests {
         assert_eq!(left.len(), 1, "sin temporales: {left:?}");
         let _ = std::fs::remove_dir_all(&d);
     }
+
+    #[test]
+    fn spreadsheet_converts_to_csv_and_json() {
+        let xlsx = include_bytes!("../tests/fixtures/hoja.xlsx");
+        let csv = convert_bytes(xlsx, f("xlsx"), f("csv"), &opts()).unwrap();
+        assert_eq!(
+            String::from_utf8(csv).unwrap(),
+            "Nombre,Cantidad,Precio,Listo\nTrigo,12,3.5,true\nMaiz,,2.25,false\nAvena,7,1.1,true\n"
+        );
+        let json = convert_bytes(xlsx, f("xlsx"), f("json"), &opts()).unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&json).unwrap();
+        assert_eq!(v[0]["Cantidad"], 12);
+        assert_eq!(v[2]["Nombre"], "Avena");
+        // Es solo de lectura y se detecta por extensión.
+        let none = Tools::none();
+        let t = targets(&none, f("xlsx"));
+        assert!(t.contains(&f("csv")) && t.contains(&f("yaml")) && !t.contains(&f("png")));
+        assert!(!targets(&none, f("csv")).contains(&f("xlsx")));
+        assert!(convert_bytes(b"no es excel", f("xlsx"), f("csv"), &opts()).is_err());
+    }
+
+    #[test]
+    fn pdf_text_converts_natively_and_through_pandoc() {
+        let pdf = include_bytes!("../tests/fixtures/texto.pdf");
+        let txt =
+            String::from_utf8(convert_bytes(pdf, f("pdf"), f("txt"), &opts()).unwrap()).unwrap();
+        assert!(
+            txt.contains("Informe de prueba")
+                && txt.contains("canción")
+                && txt.contains("total 42"),
+            "{txt}"
+        );
+        let html =
+            String::from_utf8(convert_bytes(pdf, f("pdf"), f("html"), &opts()).unwrap()).unwrap();
+        assert!(html.contains("<p>Informe de prueba"));
+        assert!(convert_bytes(b"%PDF-1.4 roto", f("pdf"), f("txt"), &opts()).is_err());
+        // Sin motores externos solo hay salida de texto.
+        let t = targets(&Tools::none(), f("pdf"));
+        assert!(t.contains(&f("md")) && !t.contains(&f("docx")));
+
+        let tools = Tools::discover();
+        if tools.pandoc.is_none() {
+            return;
+        }
+        let d = scratch("pdf");
+        let src = d.join("doc.pdf");
+        std::fs::write(&src, pdf).unwrap();
+        for to in ["docx", "odt", "epub"] {
+            let dst = d.join(format!("doc.{to}"));
+            let used = convert_file_ctl(
+                &tools,
+                &src,
+                f("pdf"),
+                f(to),
+                &opts(),
+                &dst,
+                &CancelToken::new(),
+            )
+            .unwrap_or_else(|e| panic!("pdf → {to}: {e}"));
+            assert_eq!(used, Engine::Pandoc);
+            assert!(std::fs::metadata(&dst).unwrap().len() > 0);
+        }
+        let left: Vec<_> = std::fs::read_dir(&d)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(left.len(), 4, "sin temporales: {left:?}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }

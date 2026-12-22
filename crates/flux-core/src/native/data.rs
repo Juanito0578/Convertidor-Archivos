@@ -17,8 +17,67 @@ fn parse(input: &[u8], from: Format) -> Result<Value> {
         }
         "csv" => parse_csv(input, b',').map_err(|e| err(e.to_string())),
         "tsv" => parse_csv(input, b'\t').map_err(|e| err(e.to_string())),
+        "xlsx" | "xlsm" | "xls" | "ods" => parse_sheet(input).map_err(err),
         _ => unreachable!(),
     }
+}
+
+/// Primera hoja de una hoja de cálculo como lista de objetos: la primera fila no vacía son los
+/// nombres de columna.
+fn parse_sheet(input: &[u8]) -> std::result::Result<Value, String> {
+    use calamine::{Data, Reader};
+    let mut wb = calamine::open_workbook_auto_from_rs(std::io::Cursor::new(input.to_vec()))
+        .map_err(|e| e.to_string())?;
+    let name = wb
+        .sheet_names()
+        .first()
+        .cloned()
+        .ok_or("el libro no tiene hojas")?;
+    let range = wb.worksheet_range(&name).map_err(|e| e.to_string())?;
+    let to_value = |d: &Data| -> Value {
+        match d {
+            Data::Empty => Value::Null,
+            Data::String(s) => Value::String(s.clone()),
+            Data::Float(f) => {
+                if f.fract() == 0.0 && f.abs() < 9.0e15 {
+                    Value::from(*f as i64)
+                } else {
+                    serde_json::Number::from_f64(*f).map_or(Value::Null, Value::Number)
+                }
+            }
+            Data::Int(i) => Value::from(*i),
+            Data::Bool(b) => Value::Bool(*b),
+            other => Value::String(other.to_string()),
+        }
+    };
+    let mut rows = range
+        .rows()
+        .filter(|r| r.iter().any(|c| !matches!(c, Data::Empty)));
+    let Some(head) = rows.next() else {
+        return Ok(Value::Array(Vec::new()));
+    };
+    // Nombres de columna únicos y nunca vacíos.
+    let mut names: Vec<String> = Vec::new();
+    for (i, c) in head.iter().enumerate() {
+        let mut n = match c {
+            Data::Empty => format!("columna {}", i + 1),
+            other => other.to_string(),
+        };
+        while names.contains(&n) {
+            n = format!("{n} ({})", i + 1);
+        }
+        names.push(n);
+    }
+    let out = rows
+        .map(|r| {
+            let mut obj = Map::new();
+            for (n, c) in names.iter().zip(r.iter()) {
+                obj.insert(n.clone(), to_value(c));
+            }
+            Value::Object(obj)
+        })
+        .collect();
+    Ok(Value::Array(out))
 }
 
 fn emit(value: &Value, to: Format) -> Result<String> {

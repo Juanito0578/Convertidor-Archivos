@@ -3,9 +3,12 @@
 mod audio;
 mod data;
 mod doc;
+
 mod image_conv;
 
 use crate::{Category, Error, Format, Options, Result};
+
+pub(crate) use doc::pdf_text;
 
 const IMAGE: &[&str] = &[
     "png", "jpg", "webp", "gif", "bmp", "tiff", "ico", "qoi", "tga", "ppm",
@@ -13,6 +16,9 @@ const IMAGE: &[&str] = &[
 const AUDIO_IN: &[&str] = &["wav", "flac", "mp3", "ogg", "m4a", "aac"];
 const AUDIO_OUT: &[&str] = &["wav", "flac"];
 const DOC_PAIRS: &[(&str, &str)] = &[
+    ("pdf", "txt"),
+    ("pdf", "md"),
+    ("pdf", "html"),
     ("md", "html"),
     ("md", "txt"),
     ("html", "txt"),

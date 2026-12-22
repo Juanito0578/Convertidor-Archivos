@@ -114,13 +114,16 @@ for ext, r, w in parse_infos(read("pandoc/pandoc.svelte.ts")):
 add("md", "Document", N, N)
 add("html", "Document", N, N)
 add("txt", "Document", N | P, N | P)
-add("pdf", "Document", 0, M)  # solo se puede escribir (desde imágenes)
+add("pdf", "Document", N | P, M)  # se lee como texto (sin OCR); se escribe desde imágenes
 for ext in "pdf docx md html txt epub odt rtf tex".split():
     entries[ext]["common"] = True
 
 # ---------------------------------------------------------------- Datos
 for ext in ("json", "csv", "tsv", "yaml", "toml"):
     add(ext, "Data", N, N, common=True)
+# Hojas de cálculo: solo lectura (primera hoja).
+for ext in ("xlsx", "xlsm", "xls", "ods"):
+    add(ext, "Data", N, 0, common=ext in ("xlsx", "xls"))
 add("csv", "Data", P, 0)
 add("tsv", "Data", P, 0)
 

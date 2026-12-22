@@ -26,7 +26,7 @@ Flux reparte cada conversión entre motores reales, igual que hace VERT:
 | **ffmpeg** | audio y vídeo, y GIF/WebP/APNG animados |
 | **ImageMagick** | imágenes (más de 100 formatos), incluido PDF como destino |
 | **pandoc** | documentos (DOCX, ODT, EPUB, HTML, Markdown, RTF, LaTeX, Typst…) |
-| **Flux (Rust)** | datos (JSON, CSV, YAML, TOML) y respaldo si falta alguno de los otros |
+| **Flux (Rust)** | datos (JSON, CSV, TSV, YAML, TOML), hojas de cálculo de solo lectura (XLSX, XLSM, XLS, ODS → primera hoja a CSV, JSON…) y respaldo si falta alguno de los otros |
 
 Entre categorías también convierte lo que tiene sentido: sacar el audio de un vídeo, convertir un
 vídeo en GIF/WebP animado o en una imagen, un GIF/WebP animado en vídeo, una imagen en PDF o un CSV
@@ -44,6 +44,7 @@ detalle).
 
 - **Documento → PDF**: pandoc necesita LaTeX o Typst para generar PDF y Flux no los incluye.
 - **PDF → imagen**: ImageMagick necesita Ghostscript, que no se incluye.
+- **PDF → otros documentos**: se extrae el texto (sin OCR, sin maquetación, sin imágenes). Sale a TXT, MD y HTML sin programas extra, y a DOCX, ODT, EPUB… si hay pandoc. Un PDF escaneado, que es solo una imagen, da error.
 - MIDI → audio (necesita un banco de sonidos), formatos muy específicos como ANI o DICOM, y
   cambio de idioma de la interfaz (solo está en español).
 - Formatos DRM o propietarios cerrados, y conversiones que no tienen sentido (imagen → audio).
