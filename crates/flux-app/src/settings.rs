@@ -91,15 +91,16 @@ impl AppSettings {
         self
     }
 
-    /// Modo portable: si junto al ejecutable hay un `portable.txt` (o ya un `settings.json`),
-    /// los ajustes viajan en esa carpeta. Si no, van a la carpeta de configuración del usuario.
+    /// Modo portable: si junto al ejecutable existe una carpeta `saves`, los ajustes se guardan
+    /// en `saves/settings.json`. Si no, van a la carpeta de configuración del usuario.
     pub fn file_path() -> Option<PathBuf> {
         if let Some(dir) = std::env::current_exe()
             .ok()
             .and_then(|e| e.parent().map(|p| p.to_path_buf()))
         {
-            if dir.join("portable.txt").exists() || dir.join("flux-settings.json").exists() {
-                return Some(dir.join("flux-settings.json"));
+            let saves = dir.join("saves");
+            if saves.is_dir() {
+                return Some(saves.join("settings.json"));
             }
         }
         let base = if cfg!(windows) {

@@ -107,7 +107,7 @@ Contenido del zip:
 Flux/
   flux.exe          la app
   flux-cli.exe      la versión de terminal
-  portable.txt       mientras exista, los ajustes se guardan en esta carpeta
+  saves/             mientras exista esta carpeta, los ajustes se guardan en saves/settings.json
   tools/             ffmpeg.exe, pandoc.exe y imagemagick/ (no hace falta instalar nada)
   licencias/         licencias de los programas incluidos
 ```
