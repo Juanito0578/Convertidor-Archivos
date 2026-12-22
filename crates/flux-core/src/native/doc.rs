@@ -3,9 +3,11 @@ use pulldown_cmark::{Event, Parser, Tag, TagEnd};
 
 /// Texto de un PDF. No hace OCR: un PDF que es solo una imagen escaneada da error.
 pub(crate) fn pdf_text(input: &[u8], from: Format) -> Result<String> {
-    let text = std::panic::catch_unwind(|| pdf_extract::extract_text_from_mem(input))
+    let pages = std::panic::catch_unwind(|| pdf_extract::extract_text_from_mem_by_pages(input))
         .map_err(|_| Error::decode(from, "no se pudo interpretar el PDF"))?
         .map_err(|e| Error::decode(from, e))?;
+    // Una línea en blanco entre páginas.
+    let text = pages.join("\n\n");
     let text = text.replace("\r\n", "\n");
     // Líneas sin espacios de sobra al final y como mucho una línea en blanco seguida.
     let mut out = String::new();

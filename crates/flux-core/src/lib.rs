@@ -639,15 +639,79 @@ mod tests {
         assert!(convert_bytes(b"no es excel", f("xlsx"), f("csv"), &opts()).is_err());
     }
 
+    /// PDF mínimo (una línea de texto por página, en Latin-1) construido en memoria, para que la
+    /// prueba no dependa de un archivo que Git pueda alterar al cambiar los saltos de línea.
+    fn make_pdf(lines: &[&str]) -> Vec<u8> {
+        let latin1 = |s: &str| -> Vec<u8> { s.chars().map(|c| c as u32 as u8).collect() };
+        let n = lines.len();
+        let mut objs: Vec<Vec<u8>> = vec![
+            b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+            format!(
+                "<< /Type /Pages /Count {n} /Kids [{}] >>",
+                (0..n)
+                    .map(|i| format!("{} 0 R", 4 + i * 2))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            )
+            .into_bytes(),
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
+                .to_vec(),
+        ];
+        for (i, l) in lines.iter().enumerate() {
+            objs.push(
+                format!(
+                    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents {} 0 R >>",
+                    5 + i * 2
+                )
+                .into_bytes(),
+            );
+            let mut stream = b"BT /F1 14 Tf 72 720 Td (".to_vec();
+            stream.extend(latin1(l));
+            stream.extend(b") Tj ET");
+            let mut o = format!("<< /Length {} >>\nstream\n", stream.len()).into_bytes();
+            o.extend(stream);
+            o.extend(b"\nendstream");
+            objs.push(o);
+        }
+        let mut out = b"%PDF-1.4\n".to_vec();
+        let mut offsets = Vec::new();
+        for (i, o) in objs.iter().enumerate() {
+            offsets.push(out.len());
+            out.extend(format!("{} 0 obj\n", i + 1).into_bytes());
+            out.extend(o);
+            out.extend(b"\nendobj\n");
+        }
+        let xref = out.len();
+        out.extend(format!("xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1).into_bytes());
+        for off in offsets {
+            out.extend(format!("{off:010} 00000 n \n").into_bytes());
+        }
+        out.extend(
+            format!(
+                "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+                objs.len() + 1
+            )
+            .into_bytes(),
+        );
+        out
+    }
+
+    fn pdf_text_of(pdf: &[u8]) -> String {
+        String::from_utf8(convert_bytes(pdf, f("pdf"), f("txt"), &opts()).unwrap()).unwrap()
+    }
+
     #[test]
     fn pdf_text_converts_natively_and_through_pandoc() {
-        let pdf = include_bytes!("../tests/fixtures/texto.pdf");
+        let pdf = &make_pdf(&[
+            "Informe de prueba",
+            "Primera linea con acentos: canci\u{f3}n.",
+        ]);
+        let pdf2 = make_pdf(&["Segunda pagina: total 42."]);
+        assert!(pdf_text_of(&pdf2).contains("total 42"));
         let txt =
             String::from_utf8(convert_bytes(pdf, f("pdf"), f("txt"), &opts()).unwrap()).unwrap();
         assert!(
-            txt.contains("Informe de prueba")
-                && txt.contains("canción")
-                && txt.contains("total 42"),
+            txt.contains("Informe de prueba") && txt.contains("canción"),
             "{txt}"
         );
         let html =
