@@ -39,10 +39,10 @@ def add(ext, cat, r=0, w=0, common=False):
 # ---------------------------------------------------------------- Imágenes
 ALIAS_IMG = {"jpeg", "jpe", "jfif", "tif", "pnm", "pjpeg", "icon", "gif87", "heif"}
 # Formatos «crudos»/pseudoformatos de ImageMagick que no son archivos que un usuario convierta.
-PSEUDO = set("""a b g o r bgr bgra bgro rgb rgba rgbo gray graya cmyk cmyka ycbcr ycbcra yuv uyvy map mono
-json yaml info ftxt strimg txt uil isobrl isobrl6 ubrl ubrl6 brf cip sixel six dxt1 dxt5 vda vst
-pdf pdfa epdf ps ps2 ps3 eps2 eps3 epsf epsi ept ept2 ept3 epi pcl pal palm picon otb cal cals fax g3 g4 group4
-png00 png8 png24 png32 png48 png64 bmp2 bmp3 tiff64 mtv hrz ipl vicar viff xv sun rgf""".split())
+PSEUDO = set("""a b g o r map pal info rgf json yaml txt pdf pdfa""".split())
+# Píxeles en bruto: ImageMagick los escribe, pero para leerlos hay que conocer el tamaño de antemano,
+# así que aquí son solo de salida.
+RAW_WRITE_ONLY = set("""bgr bgra bgro rgb rgba rgbo gray graya cmyk cmyka ycbcr ycbcra yuv uyvy mono""".split())
 
 magick_main = read("magick/magick.svelte.ts")
 block = magick_main[magick_main.index("supportedFormats"):]
@@ -51,7 +51,7 @@ img = parse_infos(block) + parse_infos(read("magick/magick-automated.ts"))
 for ext, r, w in img:
     if ext in ALIAS_IMG or ext in PSEUDO:
         continue
-    add(ext, "Image", M if r else 0, M if w else 0)
+    add(ext, "Image", M if r and ext not in RAW_WRITE_ONLY else 0, M if w else 0)
 
 # Imágenes que ImageMagick lee/escribe pero la lista del original omite o marca distinto:
 for ext in ("pbm", "pgm", "ppm", "pfm"):

@@ -32,7 +32,7 @@ Entre categorías también convierte lo que tiene sentido: sacar el audio de un 
 vídeo en GIF/WebP animado o en una imagen, un GIF/WebP animado en vídeo, una imagen en PDF o un CSV
 en una tabla de documento.
 
-Medido con los tres motores instalados: **4 743 conversiones posibles, 99,8 % correctas** en un
+Medido con los tres motores instalados: **unas 11 600 conversiones posibles, 99,9 % correctas** en un
 barrido automático (`cargo run --release -p flux-core --example sweep`). Lo que se ofrece depende
 de los motores presentes y de lo que cada versión de ellos sabe hacer (por ejemplo, AVIF solo si tu
 ImageMagick lo incluye); la pestaña *Ajustes → Motores* muestra qué hay.
